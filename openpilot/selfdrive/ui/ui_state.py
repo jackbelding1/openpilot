@@ -112,6 +112,7 @@ class UIState:
     self.panda_type: log.PandaState.PandaType = log.PandaState.PandaType.unknown
     self.personality: log.LongitudinalPersonality = log.LongitudinalPersonality.standard
     self.has_longitudinal_control: bool = False
+    self.demo = False  # filming demo: the UI ignores ignition, onroad state, and timeouts
     self.personality_param: int = log.LongitudinalPersonality.standard
     self.is_body: bool | None = False
     self.CP: car.CarParams | None = None
@@ -356,7 +357,7 @@ class Device:
   def _update_brightness(self):
     clipped_brightness = self._offroad_brightness
 
-    if ui_state.started and ui_state.light_sensor >= 0:
+    if ui_state.started and ui_state.light_sensor >= 0 and not ui_state.demo:
       clipped_brightness = ui_state.light_sensor
 
       # CIE 1931 - https://www.photonstophotos.net/GeneralTopics/Exposure/Psychometric_Lightness_and_Gamma.htm
@@ -379,6 +380,12 @@ class Device:
       self._last_brightness = brightness
 
   def _update_wakefulness(self):
+    if ui_state.demo:
+      self._reset_interactive_timeout()
+      self._prev_timed_out = False
+      self._set_awake(True)
+      return
+
     # Handle interactive timeout
     ignition_just_turned_off = not ui_state.ignition and self._ignition
     self._ignition = ui_state.ignition

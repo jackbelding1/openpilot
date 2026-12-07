@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel, PANEL_WIDTH
+from openpilot.selfdrive.ui.mici.onroad.nav_demo import NavDemoCards
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import FontWeight, gui_app, MousePos, MouseEvent, TextAlignment, TextAlignmentVertical
@@ -183,6 +184,9 @@ class AugmentedRoadView(CameraView):
     self._driver_state_renderer = DriverStateRenderer(background=False)
     self._status = StatusFade(0.1)
     self._confidence_ball = ConfidenceBall()
+    self._nav_demo = False
+    self._nav_demo_cards = self._child(NavDemoCards())
+    self._nav_demo_cards.set_touch_valid_callback(self._touch_valid)
     self._offroad_label = UnifiedLabel("start the car", 46, FontWeight.DISPLAY,
                                        text_color=rl.Color(255, 255, 255, 255),
                                        alignment=TextAlignment.LEFT,
@@ -214,16 +218,26 @@ class AugmentedRoadView(CameraView):
       self._offroad_label.set_font_size(46)
       self._offroad_sublabel.set_text("to use openpilot")
 
+  def set_nav_demo(self, enabled: bool):
+    self._nav_demo = enabled
+    self._long_indicator.set_demo(enabled)
+
   def _handle_mouse_release(self, mouse_pos: MousePos):
+    if self._nav_demo and self._nav_demo_cards.contains(rl.Vector2(mouse_pos.x, mouse_pos.y)):
+      return
     # Don't trigger click callback if bookmark was triggered
     if not self._bookmark_icon.interacting():
       super()._handle_mouse_release(mouse_pos)
 
   def _render(self, rect: rl.Rectangle):
     # Offroad shows the side panel in its disengaged state with text in the camera area
-    if not ui_state.started:
+    if not ui_state.started or ui_state.demo:
       rl.draw_rectangle_rec(self.rect, rl.BLACK)
-      self._render_offroad_text(rl.Rectangle(self.rect.x + SIDE_PANEL_WIDTH, self.rect.y, self.rect.width - SIDE_PANEL_WIDTH, self.rect.height))
+      content_rect = rl.Rectangle(self.rect.x + SIDE_PANEL_WIDTH, self.rect.y, self.rect.width - SIDE_PANEL_WIDTH, self.rect.height)
+      if self._nav_demo:
+        self._nav_demo_cards.render(content_rect)
+      else:
+        self._render_offroad_text(content_rect)
       self._hud_renderer.set_wheel_critical_icon(False)
       self._driver_state_renderer.set_warning(False)
       self._render_left_panel(False)
@@ -315,14 +329,15 @@ class AugmentedRoadView(CameraView):
 
     # Grey out DMoji when disengaged unless AlwaysOnDM is enabled. In the side panel nothing overlaps it, otherwise it hides under the set speed
     self._driver_state_renderer.set_should_draw(not show_navigation or not self._hud_renderer.drawing_top_icons())
-    self._driver_state_renderer.set_dimmed(1.0 if not ui_state.started else 0.0 if ui_state.always_on_dm else self._status.weight(UIStatus.DISENGAGED))
+    offroad = not ui_state.started or ui_state.demo
+    self._driver_state_renderer.set_dimmed(1.0 if offroad else 0.0 if ui_state.always_on_dm else self._status.weight(UIStatus.DISENGAGED))
     self._driver_state_renderer.set_show_under_alerts(not show_navigation)
     # the 52px cone is centered 36px from the top left
     dm_size = self._driver_state_renderer.rect.width
     self._driver_state_renderer.set_position(left_rect.x + (left_rect.width - dm_size) / 2, left_rect.y + 36 - dm_size / 2)
     self._driver_state_renderer.render()
     self._long_indicator.set_should_draw(not show_navigation or not self._hud_renderer.drawing_top_icons())
-    self._long_indicator.set_has_lead(ui_state.started and self._model_renderer.has_lead)
+    self._long_indicator.set_has_lead(ui_state.started and not ui_state.demo and self._model_renderer.has_lead)
     self._long_indicator.render(left_rect)
     self._hud_renderer.render_steering_wheel(left_rect)
 

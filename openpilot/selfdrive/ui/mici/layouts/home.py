@@ -24,6 +24,8 @@ WAKE_VERSION = (0.2, 0.8, 22)
 WAKE_ICONS_START = 0.7
 WAKE_ICON_STAGGER = 0.1
 WAKE_ICON_DURATION = 0.5
+WAKE_DEMO_BLACK = 15.0
+NAV_DEMO_VERSION = ("11.3.0", "taco-bell", "2027", "")
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -157,13 +159,42 @@ class MiciHomeLayout(Widget):
 
     self._openpilot_label = UnifiedLabel("openpilot", font_size=96, font_weight=FontWeight.DISPLAY, max_width=480, wrap_text=False)
     self._version_label = UnifiedLabel("", font_size=36, font_weight=FontWeight.ROMAN, max_width=480, wrap_text=False)
-    self._large_version_label = UnifiedLabel("", font_size=64, text_color=rl.GRAY, font_weight=FontWeight.ROMAN, max_width=480, wrap_text=False)
+    self._large_version_label = UnifiedLabel("", font_size=72, text_color=rl.GRAY, font_weight=FontWeight.ROMAN, max_width=480, wrap_text=False)
     self._date_label = UnifiedLabel("", font_size=36, text_color=rl.GRAY, font_weight=FontWeight.ROMAN, max_width=480, wrap_text=False)
     self._branch_label = UnifiedLabel("", font_size=36, text_color=rl.GRAY, font_weight=FontWeight.ROMAN, scroll=True)
     self._version_commit_label = UnifiedLabel("", font_size=36, text_color=rl.GRAY, font_weight=FontWeight.ROMAN, max_width=480, wrap_text=False)
 
     self._wake_pending = True  # greet on boot
     self._wake_start: float | None = None
+
+    self._demo_start: float | None = None
+    self._nav_demo = False
+    self._demo_status_bar_layout = HBoxLayout([
+      IconWidget("icons_mici/settings.png", (48, 48), opacity=0.9),
+      IconWidget("icons_mici/settings/network/cell_strength_full.png", (60, 40), opacity=0.9),
+      IconWidget("icons_mici/settings/network/wifi_strength_full.png", (54, 40), opacity=0.9),
+    ], spacing=18)
+
+  @property
+  def demo_active(self) -> bool:
+    return self._demo_start is not None or self._nav_demo
+
+  def start_nav_demo(self):
+    self.stop_demo()
+    self._nav_demo = True
+    self._wake_pending = False
+
+  def start_wake_demo(self, version: str):
+    self._nav_demo = False
+    self._large_version_label.set_text(version)
+    self._demo_start = rl.get_time()
+    self._wake_pending = False
+    self._wake_start = None
+
+  def stop_demo(self):
+    self._demo_start = None
+    self._nav_demo = False
+    self._wake_start = None
 
   def play_wake_animation(self):
     self._wake_pending = True
@@ -213,6 +244,10 @@ class MiciHomeLayout(Widget):
     return version, branch, commit[:7], date_str
 
   def _render(self, _):
+    if self._demo_start is not None:
+      self._render_demo()
+      return
+
     # start once home is actually on screen, e.g. after swiping past boot alerts
     if self._wake_pending and abs(self.rect.x) < self.rect.width / 2:
       self._wake_pending = False
@@ -226,28 +261,30 @@ class MiciHomeLayout(Widget):
     self._openpilot_label.render()
     self._fade_in(rl.Rectangle(self.rect.x, title_y, self.rect.width, self._openpilot_label.font_size + 16), title_progress)
 
-    if self._version_text is not None:
+    version_text = NAV_DEMO_VERSION if self._nav_demo else self._version_text
+    if version_text is not None:
       # release branch
-      release_branch = self._version_text[1] in RELEASE_BRANCHES
+      release_branch = version_text[1] in RELEASE_BRANCHES
       version_progress = self._wake_progress(*WAKE_VERSION[:2])
       version_y = text_pos.y + self._openpilot_label.font_size + 16 + WAKE_VERSION[2] * (1.0 - version_progress) ** 3
       version_pos = rl.Rectangle(text_pos.x, version_y, 100, 44)
-      self._version_label.set_text(self._version_text[0])
+      self._version_label.set_text(version_text[0])
       self._version_label.set_position(version_pos.x, version_pos.y)
       self._version_label.render()
 
-      self._date_label.set_text(" " + self._version_text[3])
+      self._date_label.set_text(" " + version_text[3] if version_text[3] else "")
       self._date_label.set_position(version_pos.x + self._version_label.text_width + 10, version_pos.y)
       self._date_label.render()
 
       self._branch_label.set_max_width(gui_app.width - self._version_label.text_width - self._date_label.text_width - 32)
-      self._branch_label.set_text(" " + ("release" if release_branch else self._version_text[1]))
-      self._branch_label.set_position(version_pos.x + self._version_label.text_width + self._date_label.text_width + 20, version_pos.y)
+      self._branch_label.set_text(" " + ("release" if release_branch else version_text[1]))
+      date_w = self._date_label.text_width + 10 if version_text[3] else 0
+      self._branch_label.set_position(version_pos.x + self._version_label.text_width + date_w + 10, version_pos.y)
       self._branch_label.render()
 
       if not release_branch:
         # 2nd line
-        self._version_commit_label.set_text(self._version_text[2])
+        self._version_commit_label.set_text(version_text[2])
         self._version_commit_label.set_position(version_pos.x, version_pos.y + self._date_label.font_size + 7)
         self._version_commit_label.render()
 
@@ -270,6 +307,9 @@ class MiciHomeLayout(Widget):
     self._body_icon.set_visible(bool(ui_state.is_body))
 
     footer_rect = rl.Rectangle(self.rect.x + HOME_PADDING, self.rect.y + self.rect.height - 48, self.rect.width - HOME_PADDING, 48)
+    if self._nav_demo:
+      self._demo_status_bar_layout.render(footer_rect)
+      return
     self._status_bar_layout.render(footer_rect)
 
     # TODO: add alignment to hboxlayout and add to there
@@ -284,3 +324,28 @@ class MiciHomeLayout(Widget):
         self._fade_in(rect, self._wake_progress(WAKE_ICONS_START + i * WAKE_ICON_STAGGER, WAKE_ICON_DURATION))
       if self._wake_progress(WAKE_ICONS_START + len(icons) * WAKE_ICON_STAGGER, WAKE_ICON_DURATION) >= 1.0:
         self._wake_start = None
+
+  def _render_demo(self):
+    assert self._demo_start is not None
+    if rl.get_time() - self._demo_start < WAKE_DEMO_BLACK:
+      return
+    if self._wake_start is None:
+      self._wake_start = self._demo_start + WAKE_DEMO_BLACK
+
+    text_pos = rl.Vector2(self.rect.x - 2 + HOME_PADDING, self.rect.y - 16)
+    title_progress = self._wake_progress(*WAKE_TITLE[:2])
+    title_y = text_pos.y + WAKE_TITLE[2] * (1.0 - title_progress) ** 3
+    self._openpilot_label.set_position(text_pos.x, title_y)
+    self._openpilot_label.render()
+    self._fade_in(rl.Rectangle(self.rect.x, title_y, self.rect.width, self._openpilot_label.font_size + 16), title_progress)
+
+    version_progress = self._wake_progress(*WAKE_VERSION[:2])
+    version_y = text_pos.y + self._openpilot_label.font_size + 16 + WAKE_VERSION[2] * (1.0 - version_progress) ** 3
+    self._large_version_label.set_position(text_pos.x, version_y)
+    self._large_version_label.render()
+    self._fade_in(rl.Rectangle(self.rect.x, version_y, self.rect.width, self._large_version_label.font_size + 16), version_progress)
+
+    footer_rect = rl.Rectangle(self.rect.x + HOME_PADDING, self.rect.y + self.rect.height - 48, self.rect.width - HOME_PADDING, 48)
+    self._demo_status_bar_layout.render(footer_rect)
+    for i, w in enumerate(self._demo_status_bar_layout.widgets):
+      self._fade_in(w.rect, self._wake_progress(WAKE_ICONS_START + i * WAKE_ICON_STAGGER, WAKE_ICON_DURATION))

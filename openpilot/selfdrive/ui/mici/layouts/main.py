@@ -2,6 +2,7 @@ import time
 import raylib_nb as rl
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.ui.mici.layouts.home import MiciHomeLayout
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigInputDialog
 from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsLayout
 from openpilot.selfdrive.ui.mici.layouts.offroad_alerts import MiciOffroadAlerts
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import AugmentedRoadView
@@ -14,6 +15,7 @@ from openpilot.system.ui.lib.application import gui_app
 
 
 ONROAD_DELAY = 2.5  # seconds
+NAV_DEMO_HOME_TIME = 15.0  # seconds on home before scrolling to the driving view
 GREET_IGNITION_OFF_TIME = 60 * 60  # greet again when the car turns on after being off this long
 
 
@@ -28,6 +30,8 @@ class MiciMainLayout(Scroller):
     self._onroad_time_delay: float | None = None
     self._prev_ignition = False
     self._ignition_off_time = time.monotonic()  # home already greets on boot
+    self._demo_version = ""
+    self._nav_demo_scroll_time: float | None = None
 
     # Initialize widgets
     self._home_layout = MiciHomeLayout()
@@ -73,10 +77,11 @@ class MiciMainLayout(Scroller):
 
   def _setup_callbacks(self):
     self._alerts_layout.set_pairing_callback(self._settings_layout.show_pairing)
+    self._settings_layout.set_demo_callbacks(self._prompt_wake_demo, self._start_nav_demo, self._stop_demo, lambda: self._home_layout.demo_active)
     self._home_layout.set_callbacks(
       on_settings=lambda: gui_app.push_widget(self._settings_layout),
       on_alerts=lambda: gui_app.push_widget(self._alerts_layout),
-      alert_count_callback=self._alerts_layout.active_alerts,
+      alert_count_callback=lambda: 0 if self._home_layout.demo_active else self._alerts_layout.active_alerts(),
       alert_icon_callback=self._alerts_layout.highest_severity_icon,
     )
     for layout in (self._car_onroad_layout, self._body_onroad_layout):
@@ -85,11 +90,46 @@ class MiciMainLayout(Scroller):
     device.add_interactive_timeout_callback(self._on_interactive_timeout)
     ui_state.add_on_body_changed_callbacks(self._on_body_changed)
 
+  def _prompt_wake_demo(self):
+    gui_app.push_widget(BigInputDialog("enter version...", self._demo_version, minimum_length=0, confirm_callback=self._start_wake_demo))
+
+  def _start_wake_demo(self, version: str):
+    self._demo_version = version
+    self._car_onroad_layout.set_nav_demo(False)
+    self._nav_demo_scroll_time = None
+    ui_state.demo = True
+    gui_app.pop_widgets_to(self, instant=True)
+    self._scroller.scroll_to(int(self._home_layout.rect.x), smooth=False)
+    self._home_layout.start_wake_demo(version)
+
+  def _start_nav_demo(self):
+    ui_state.demo = True
+    gui_app.pop_widgets_to(self, instant=True)
+    self._scroller.scroll_to(int(self._home_layout.rect.x), smooth=False)
+    self._home_layout.start_nav_demo()
+    self._car_onroad_layout.set_nav_demo(True)
+    self._nav_demo_scroll_time = rl.get_time() + NAV_DEMO_HOME_TIME
+
+  def _stop_demo(self):
+    ui_state.demo = False
+    device.set_override_interactive_timeout(None)
+    self._home_layout.stop_demo()
+    self._car_onroad_layout.set_nav_demo(False)
+    self._nav_demo_scroll_time = None
+    gui_app.pop_widgets_to(self)
+
   def _scroll_to(self, layout: Widget):
     layout_x = int(layout.rect.x)
     self._scroller.scroll_to(layout_x, smooth=True)
 
   def _handle_transitions(self):
+    if self._nav_demo_scroll_time is not None and rl.get_time() >= self._nav_demo_scroll_time:
+      self._nav_demo_scroll_time = None
+      gui_app.pop_widgets_to(self, lambda: self._scroll_to(self._car_onroad_layout))
+
+    if ui_state.demo:
+      return
+
     # greet when getting in the car after it's been off for a while
     if ui_state.ignition != self._prev_ignition:
       self._prev_ignition = ui_state.ignition

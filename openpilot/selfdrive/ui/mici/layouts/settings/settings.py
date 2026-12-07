@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from openpilot.common.params import Params
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton
@@ -19,6 +20,20 @@ class SettingsLayout(NavScroller):
   def __init__(self):
     super().__init__()
     self._params = Params()
+
+    self._on_wake_demo: Callable | None = None
+    self._on_nav_demo: Callable | None = None
+    self._on_stop_demo: Callable | None = None
+    self._demo_active: Callable[[], bool] = lambda: False
+
+    stop_demo_btn = SettingsBigButton("stop demo")
+    stop_demo_btn.set_click_callback(lambda: self._on_stop_demo and self._on_stop_demo())
+    stop_demo_btn.set_visible(lambda: self._demo_active())
+
+    wake_demo_btn = SettingsBigButton("wake demo")
+    wake_demo_btn.set_click_callback(lambda: self._on_wake_demo and self._on_wake_demo())
+    nav_demo_btn = SettingsBigButton("nav demo")
+    nav_demo_btn.set_click_callback(lambda: self._on_nav_demo and self._on_nav_demo())
 
     driving_panel = DrivingLayoutMici()
     driving_btn = SettingsBigButton("driving", "", gui_app.texture("icons_mici/wheel.png", 64, 64))
@@ -45,6 +60,9 @@ class SettingsLayout(NavScroller):
     firehose_btn.set_click_callback(lambda: gui_app.push_widget(firehose_panel))
 
     self._scroller.add_widgets([
+      stop_demo_btn,
+      wake_demo_btn,
+      nav_demo_btn,
       driving_btn,
       network_btn,
       self._device_button,
@@ -54,6 +72,12 @@ class SettingsLayout(NavScroller):
     ])
 
     self._font_medium = gui_app.font(FontWeight.MEDIUM)
+
+  def set_demo_callbacks(self, on_wake_demo: Callable, on_nav_demo: Callable, on_stop_demo: Callable, demo_active: Callable[[], bool]):
+    self._on_wake_demo = on_wake_demo
+    self._on_nav_demo = on_nav_demo
+    self._on_stop_demo = on_stop_demo
+    self._demo_active = demo_active
 
   def show_pairing(self):
     gui_app.push_widget(self)

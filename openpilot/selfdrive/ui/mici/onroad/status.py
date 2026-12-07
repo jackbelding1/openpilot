@@ -32,6 +32,8 @@ class StatusFade:
         self._override_time = now
       held = ui_state.status == UIStatus.ENGAGED and now - self._override_time < OVERRIDE_HOLD
       status = UIStatus.OVERRIDE if held else ui_state.status
+      if ui_state.demo:
+        status = UIStatus.DISENGAGED
       self._weights.update(np.array([status == s for s in STATUSES], dtype=float))
     return self._weights.x
 

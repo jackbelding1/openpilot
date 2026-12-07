@@ -18,6 +18,7 @@ class LongIndicator(Widget):
     self._status = StatusFade(0.1)
     self._txt_speed_dial = self._texture('speed_dial', 56, 48)
     self._should_draw = self._has_lead = False
+    self._demo = False
 
   @staticmethod
   def _texture(name: str, width: int, height: int) -> rl.Texture:
@@ -26,11 +27,14 @@ class LongIndicator(Widget):
   def set_should_draw(self, should_draw: bool):
     self._should_draw = should_draw
 
+  def set_demo(self, demo: bool):
+    self._demo = demo
+
   def set_has_lead(self, has_lead: bool):
     self._has_lead = has_lead
 
   def _render(self, rect: rl.Rectangle) -> None:
-    long = ui_state.has_longitudinal_control
+    long = ui_state.has_longitudinal_control or self._demo
     dial_alpha, icons_alpha = self._alpha_filter.update(np.array([not long, long]) * self._should_draw).tolist()
     disengaged = self._status.weight(UIStatus.DISENGAGED)
     dial_rect = rl.Rectangle(rect.x - 2, rect.y, rect.width, rect.height)
@@ -38,6 +42,8 @@ class LongIndicator(Widget):
 
     live = ui_state.started and ui_state.received_since_started('selfdriveState')
     personality = ui_state.sm['selfdriveState'].personality.raw if live else ui_state.personality_param
+    if self._demo:
+      personality = -1
     lit_alpha = 0.9 + (0.63 - 0.9) * disengaged
     for i, ((txt, y), f) in enumerate(zip(self._icons, self._lit_filters, strict=True)):
       lit = f.update(self._has_lead if i == 0 else i <= personality + 1)

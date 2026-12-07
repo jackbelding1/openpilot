@@ -224,7 +224,8 @@ class HudRenderer(Widget):
     pos_x = int(rect.x + rect.width / 2)
     pos_y = int(rect.y + rect.height - 10 - wheel_txt.height / 2)
     # ease between the live angle and rest on ignition changes; carState keeps its last angle once stopped
-    rotation = -ui_state.sm['carState'].steeringAngleDeg * self._wheel_angle_filter.update(ui_state.started and ui_state.received_since_started('carState'))
+    live = ui_state.started and not ui_state.demo and ui_state.received_since_started('carState')
+    rotation = -ui_state.sm['carState'].steeringAngleDeg * self._wheel_angle_filter.update(live)
 
     alpha = 255 * (1 - (1 - DIMMED_ICON_ALPHA) * self._status.weight(UIStatus.DISENGAGED))
     rl.draw_texture_pro(wheel_txt, rl.Rectangle(0, 0, wheel_txt.width, wheel_txt.height),
